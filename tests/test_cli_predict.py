@@ -130,3 +130,46 @@ def test_cli_predict_subcommand(tmp_path):
 
     assert result.returncode == 0
     assert output_path.exists()
+
+
+def test_predict_no_detections_writes_empty_csv(predict_config, tmp_path, monkeypatch):
+    # predict_image returns None when an image has no detections; the CLI
+    # should write a header-only CSV instead of crashing on res.to_csv().
+    class FakeModel:
+        trainer = None
+
+        def __init__(self, config=None):
+            pass
+
+        def create_trainer(self, logger=False):
+            pass
+
+        def print(self, *args):
+            pass
+
+        def predict_image(self, path=None):
+            return None
+
+    monkeypatch.setattr("deepforest.scripts.predict.deepforest", FakeModel)
+
+    output_path = tmp_path / "predictions.csv"
+    predict(
+        predict_config,
+        input_path=get_data("OSBS_029.png"),
+        output_path=str(output_path),
+        plot=True,
+    )
+
+    assert output_path.exists()
+    df = pd.read_csv(output_path)
+    assert df.empty
+    assert list(df.columns) == [
+        "image_path",
+        "xmin",
+        "ymin",
+        "xmax",
+        "ymax",
+        "label",
+        "score",
+        "geometry",
+    ]

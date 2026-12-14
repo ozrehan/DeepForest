@@ -1,5 +1,8 @@
 import os
 
+import geopandas as gpd
+import pandas as pd
+
 from omegaconf import DictConfig
 
 from deepforest import distributed, utilities
@@ -75,14 +78,33 @@ def predict(
     else:
         raise ValueError(f"Invalid prediction mode: {mode}. Pick one of single/tile/csv.")
 
+    # predict_image/predict_tile return None when there are no detections;
+    # write an empty result with the usual columns instead of crashing.
+    if res is None:
+        res = pd.DataFrame(
+            columns=[
+                "image_path",
+                "xmin",
+                "ymin",
+                "xmax",
+                "ymax",
+                "label",
+                "score",
+                "geometry",
+            ]
+        )
+
     if output_path is not None and distributed.is_global_zero(m.trainer):
         if os.path.dirname(output_path):
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
         if output_path.endswith(".shp") or output_path.endswith(".gpkg"):
-            geo = utilities.image_to_geo_coordinates(res)
+            if res.empty:
+                geo = gpd.GeoDataFrame(res, geometry="geometry")
+            else:
+                geo = utilities.image_to_geo_coordinates(res)
             geo.to_file(output_path)
         else:
             res.to_csv(output_path, index=False)
 
-    if plot and distributed.is_global_zero(m.trainer):
+    if plot and not res.empty and distributed.is_global_zero(m.trainer):
         plot_results(res)
